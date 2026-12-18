@@ -98,7 +98,7 @@ const bundles: SeedItem[] = [
     status: "OPEN",
     pickupLocation: { area: "Koramangala 5th Block", address: "Community Hall, 80 Feet Road, Bengaluru", landmark: "Near Jyoti Nivas College" },
     destinationShelterId: "shelter-koramangala-community",
-    pickupWindow: "18:00–22:00",
+    pickupWindow: "18:00-22:00",
     updatedAt: now,
     demonstrationData: true
   },
@@ -117,7 +117,7 @@ const bundles: SeedItem[] = [
     status: "OPEN",
     pickupLocation: { area: "Indiranagar", address: "12th Main Community Desk, Bengaluru", landmark: "Near Indiranagar Metro Station" },
     destinationShelterId: "shelter-shivajinagar-womens",
-    pickupWindow: "17:30–21:30",
+    pickupWindow: "17:30-21:30",
     updatedAt: now,
     demonstrationData: true
   },
@@ -136,7 +136,7 @@ const bundles: SeedItem[] = [
     status: "OPEN",
     pickupLocation: { area: "Majestic", address: "Cottonpet Relief Hub, Bengaluru", landmark: "Short walk from Kempegowda Bus Station" },
     destinationShelterId: "shelter-majestic-transit",
-    pickupWindow: "16:00–23:00",
+    pickupWindow: "16:00-23:00",
     updatedAt: now,
     demonstrationData: true
   },
@@ -155,7 +155,7 @@ const bundles: SeedItem[] = [
     status: "OPEN",
     pickupLocation: { area: "Whitefield", address: "Hope Farm Community Centre, Bengaluru", landmark: "Opposite Hope Farm Junction" },
     destinationShelterId: "shelter-whitefield-community",
-    pickupWindow: "17:00–21:00",
+    pickupWindow: "17:00-21:00",
     updatedAt: now,
     demonstrationData: true
   },
@@ -174,7 +174,7 @@ const bundles: SeedItem[] = [
     status: "OPEN",
     pickupLocation: { area: "Jayanagar 4th Block", address: "South End Community Store, Bengaluru", landmark: "Near Jayanagar Shopping Complex" },
     destinationShelterId: "shelter-koramangala-community",
-    pickupWindow: "18:30–22:30",
+    pickupWindow: "18:30-22:30",
     updatedAt: now,
     demonstrationData: true
   }

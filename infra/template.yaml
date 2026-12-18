@@ -1,23 +1,47 @@
-AWSTemplateFormatVersion: '2010-09-09'
+AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
-Description: BlanketRun Live Phase 1 data and messaging foundation
+Description: BlanketRun Live dispatch API, data, messaging, and expiry processing
+
+Parameters:
+  AllowedOrigin:
+    Type: String
+    Default: http://localhost:5173
+    MinLength: 8
+    MaxLength: 253
+    AllowedPattern: "^https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?$"
+    Description: One exact browser origin allowed to call the public Lambda Function URL.
 
 Resources:
   DispatchTable:
     Type: AWS::DynamoDB::Table
     Properties:
-      TableName: !Sub '${AWS::StackName}-dispatch'
+      TableName: !Sub "${AWS::StackName}-dispatch"
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
         - AttributeName: PK
           AttributeType: S
         - AttributeName: SK
           AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
       KeySchema:
         - AttributeName: PK
           KeyType: HASH
         - AttributeName: SK
           KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: ActiveHolds
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      StreamSpecification:
+        StreamViewType: OLD_IMAGE
       TimeToLiveSpecification:
         AttributeName: expiresAt
         Enabled: true
@@ -25,7 +49,7 @@ Resources:
   CoordinatorAlertsTopic:
     Type: AWS::SNS::Topic
     Properties:
-      TopicName: !Sub '${AWS::StackName}-coordinator-alerts'
+      TopicName: !Sub "${AWS::StackName}-coordinator-alerts"
       DisplayName: BlanketRun Live coordinator alerts
 
   DispatchLambdaRole:
@@ -33,7 +57,7 @@ Resources:
     Properties:
       Description: Least-privilege execution role for the BlanketRun Live API.
       AssumeRolePolicyDocument:
-        Version: '2012-10-17'
+        Version: "2012-10-17"
         Statement:
           - Effect: Allow
             Principal:
@@ -42,21 +66,117 @@ Resources:
       Policies:
         - PolicyName: DispatchTableAndCoordinatorAlerts
           PolicyDocument:
-            Version: '2012-10-17'
+            Version: "2012-10-17"
             Statement:
               - Sid: DispatchTableItems
                 Effect: Allow
                 Action:
                   - dynamodb:GetItem
-                  - dynamodb:Query
                   - dynamodb:UpdateItem
                   - dynamodb:PutItem
                   - dynamodb:TransactWriteItems
                 Resource: !GetAtt DispatchTable.Arn
+              - Sid: QueryDispatchTableAndActiveHolds
+                Effect: Allow
+                Action: dynamodb:Query
+                Resource:
+                  - !GetAtt DispatchTable.Arn
+                  - !Sub "${DispatchTable.Arn}/index/ActiveHolds"
+              - Sid: ReadDispatchExpiryStream
+                Effect: Allow
+                Action:
+                  - dynamodb:DescribeStream
+                  - dynamodb:GetRecords
+                  - dynamodb:GetShardIterator
+                  - dynamodb:ListStreams
+                Resource: !GetAtt DispatchTable.StreamArn
               - Sid: PublishCoordinatorAlerts
                 Effect: Allow
                 Action: sns:Publish
                 Resource: !Ref CoordinatorAlertsTopic
+              - Sid: WriteDispatchApiLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${AWS::StackName}-dispatch-api:*"
+
+  DispatchApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-dispatch-api"
+      RetentionInDays: 14
+
+  DispatchApi:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-dispatch-api"
+      CodeUri: ../backend
+      Handler: src/handler.handler
+      Runtime: nodejs20.x
+      MemorySize: 256
+      Timeout: 15
+      Role: !GetAtt DispatchLambdaRole.Arn
+      LoggingConfig:
+        LogFormat: Text
+        LogGroup: !Ref DispatchApiLogGroup
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref DispatchTable
+          SNS_TOPIC_ARN: !Ref CoordinatorAlertsTopic
+          ALLOWED_ORIGIN: !Ref AllowedOrigin
+      Events:
+        ExpiredReservationCleanup:
+          Type: DynamoDB
+          Properties:
+            Stream: !GetAtt DispatchTable.StreamArn
+            StartingPosition: LATEST
+            BatchSize: 10
+      Tags:
+        Project: BlanketRunLive
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints:
+          - src/handler.ts
+        Target: node20
+        Minify: true
+        Sourcemap: false
+
+  DispatchApiUrl:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !GetAtt DispatchApi.Arn
+      AuthType: NONE
+      Cors:
+        AllowOrigins:
+          - !Ref AllowedOrigin
+        AllowMethods:
+          - GET
+          - POST
+          - PATCH
+        AllowHeaders:
+          - content-type
+        MaxAge: 600
+
+  AllowPublicFunctionUrlInvoke:
+    Type: AWS::Lambda::Permission
+    DependsOn: DispatchApiUrl
+    Properties:
+      FunctionName: !GetAtt DispatchApi.Arn
+      Action: lambda:InvokeFunctionUrl
+      Principal: "*"
+      FunctionUrlAuthType: NONE
+
+  AllowPublicFunctionInvokeViaUrl:
+    Type: AWS::Lambda::Permission
+    DependsOn: DispatchApiUrl
+    Properties:
+      FunctionName: !GetAtt DispatchApi.Arn
+      Action: lambda:InvokeFunction
+      Principal: "*"
+      FunctionUrlAuthType: NONE
+      InvokedViaFunctionUrl: true
 
 Outputs:
   DispatchTableName:
@@ -71,3 +191,6 @@ Outputs:
   DispatchLambdaRoleArn:
     Description: Lambda execution role for the Phase 2 API function.
     Value: !GetAtt DispatchLambdaRole.Arn
+  ApiUrl:
+    Description: Public Lambda Function URL for the dispatch API.
+    Value: !GetAtt DispatchApiUrl.FunctionUrl
