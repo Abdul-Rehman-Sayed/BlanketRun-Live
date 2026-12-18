@@ -113,7 +113,7 @@ Resources:
       FunctionName: !Sub "${AWS::StackName}-dispatch-api"
       CodeUri: ../backend
       Handler: src/handler.handler
-      Runtime: nodejs20.x
+      Runtime: nodejs24.x
       MemorySize: 256
       Timeout: 15
       Role: !GetAtt DispatchLambdaRole.Arn
@@ -139,7 +139,7 @@ Resources:
       BuildProperties:
         EntryPoints:
           - src/handler.ts
-        Target: node20
+        Target: node24
         Minify: true
         Sourcemap: false
 

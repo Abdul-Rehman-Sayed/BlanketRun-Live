@@ -44,7 +44,13 @@ The concurrency script makes two requests using the same bundle version and chec
 - Urgency increases to `HIGH` or `CRITICAL` publish an SNS alert. Claims of 8 or more units also publish an alert. The coordinator must subscribe an email address and confirm the subscription.
 - The Lambda Function URL is configured with `AuthType: NONE`; it is publicly callable ([Lambda Function URL access control](https://docs.aws.amazon.com/lambda/latest/dg/urls-auth.html)). The role switcher is a demo view and does not authenticate or authorize a person. CORS controls browser access, not API authorization. Do not put private or sensitive operational data in this public demo. Add authentication and authorization before using it as a real dispatch system.
 - The browser Activity Feed shows events from the current UI session. Backend request and conflict events are structured in CloudWatch Logs; the activity feed does not query CloudWatch.
-- The template currently uses `nodejs20.x` to match the hackathon brief. AWS lists Node.js 20 as deprecated since April 30, 2026, with Lambda blocking new function creation on July 29, 2027 and function updates on August 31, 2027. Upgrade the runtime before those deadlines and plan for supported-runtime security updates. See the [AWS Lambda runtime support policy](https://docs.aws.amazon.com/lambda/latest/dg/runtime-support-policy.html).
+- The Lambda runtime and esbuild target use Node.js 24 LTS. The project originally specified Node.js 20, which AWS has deprecated; Node.js 24 is a supported Lambda runtime. See the [AWS Lambda runtime support policy](https://docs.aws.amazon.com/lambda/latest/dg/runtime-support-policy.html) and [Node.js release schedule](https://nodejs.org/en/about/previous-releases).
+
+## Cost expectations
+
+The template avoids VPC, NAT Gateway, and EC2 charges, but the AWS deployment is not guaranteed to cost $0. DynamoDB is on-demand, and Lambda, SNS, CloudWatch, Amplify, and deployment artifacts have account-specific allowances and usage pricing. The public Function URL can receive requests from outside the app and consume usage. Check your account's current [AWS Free Tier terms](https://aws.amazon.com/free/free-tier-faqs/) and [Amplify plan limits and pricing](https://docs.aws.amazon.com/amplify/latest/userguide/pricing.html), and monitor Billing and Cost Management. If you need a guaranteed $0 AWS bill, do not deploy the stack.
+
+After the demo, if you no longer need the data or service, `sam delete --stack-name blanketrun-live --region ap-south-1` removes the stack, including its DynamoDB table and data. Remove the Amplify app separately in its console. See the [SAM delete command](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/sam-cli-command-reference-sam-delete.html).
 
 ## Local setup
 

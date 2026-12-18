@@ -8,6 +8,7 @@ coverage/
 .aws-sam/
 
 # Local configuration and credentials
+.aws/
 .env
 .env.*
 !.env.example
