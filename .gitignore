@@ -1,0 +1,25 @@
+# Dependencies and generated output
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+build/
+coverage/
+.aws-sam/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+!**/.env.example
+samconfig.toml
+*.pem
+*.key
+*.p12
+
+# Local editor and OS files
+.DS_Store
+Thumbs.db
+.vscode/
+*.log
+npm-debug.log*

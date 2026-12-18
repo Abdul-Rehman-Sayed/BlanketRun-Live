@@ -1,0 +1,73 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: BlanketRun Live Phase 1 data and messaging foundation
+
+Resources:
+  DispatchTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${AWS::StackName}-dispatch'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+  CoordinatorAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${AWS::StackName}-coordinator-alerts'
+      DisplayName: BlanketRun Live coordinator alerts
+
+  DispatchLambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Least-privilege execution role for the BlanketRun Live API.
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: DispatchTableAndCoordinatorAlerts
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: DispatchTableItems
+                Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:Query
+                  - dynamodb:UpdateItem
+                  - dynamodb:PutItem
+                  - dynamodb:TransactWriteItems
+                Resource: !GetAtt DispatchTable.Arn
+              - Sid: PublishCoordinatorAlerts
+                Effect: Allow
+                Action: sns:Publish
+                Resource: !Ref CoordinatorAlertsTopic
+
+Outputs:
+  DispatchTableName:
+    Description: DynamoDB table name; use as TABLE_NAME.
+    Value: !Ref DispatchTable
+  DispatchTableArn:
+    Description: DynamoDB table ARN.
+    Value: !GetAtt DispatchTable.Arn
+  CoordinatorAlertsTopicArn:
+    Description: SNS topic ARN; use as SNS_TOPIC_ARN.
+    Value: !Ref CoordinatorAlertsTopic
+  DispatchLambdaRoleArn:
+    Description: Lambda execution role for the Phase 2 API function.
+    Value: !GetAtt DispatchLambdaRole.Arn
