@@ -175,7 +175,6 @@ Resources:
       FunctionName: !GetAtt DispatchApi.Arn
       Action: lambda:InvokeFunction
       Principal: "*"
-      FunctionUrlAuthType: NONE
       InvokedViaFunctionUrl: true
 
 Outputs:
