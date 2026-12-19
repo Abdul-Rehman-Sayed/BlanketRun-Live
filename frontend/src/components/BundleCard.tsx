@@ -5,15 +5,14 @@ import {
   MapPin,
   PackageOpen,
   Shirt,
-  Snowflake,
-  Sparkles
+  Snowflake
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Bundle, Shelter } from "../types";
 
 const categoryIcons: Record<string, LucideIcon> = {
   BLANKETS: Snowflake,
-  WINTER_KITS: Sparkles,
+  WINTER_KITS: PackageOpen,
   THERMAL_WEAR: Shirt,
   QUILTS: BedDouble,
   SLEEPING_MATS: BedDouble

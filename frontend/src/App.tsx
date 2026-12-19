@@ -4,8 +4,6 @@ import {
   BedDouble,
   Boxes,
   Check,
-  CheckCircle2,
-  ChevronDown,
   CircleHelp,
   Clock3,
   CloudSun,
@@ -15,9 +13,9 @@ import {
   Search,
   ShieldCheck,
   Snowflake,
-  Sparkles,
   Users,
-  X
+  X,
+  Zap
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityFeed } from "./components/ActivityFeed";
@@ -330,16 +328,10 @@ function App() {
                 <span className="text-[15px] font-bold tracking-[-0.035em] text-[#f1eee6]">BlanketRun</span>
                 <span className="text-[10px] font-bold uppercase tracking-[0.17em] text-[#df9a68]">Live</span>
               </div>
-              <p className="mt-0.5 text-[10px] tracking-[0.06em] text-[#758178]">WINTER RELIEF DISPATCH · BENGALURU</p>
             </div>
           </div>
 
-          <div className="flex flex-1 items-center justify-end gap-3 sm:gap-5">
-            <div className="hidden items-center gap-2 text-[11px] text-[#87938a] md:flex">
-              <span className={`size-1.5 rounded-full ${connected ? "bg-[#79c395] shadow-[0_0_10px_rgba(121,195,149,.65)]" : "bg-[#818981]"}`} />
-              <span>{connected ? "Dispatch API connected" : apiConfigured ? "Connecting to dispatch API" : "API not configured"}</span>
-            </div>
-            <div className="hidden h-7 w-px bg-white/[0.09] sm:block" />
+          <div className="flex flex-1 items-center justify-end">
             <div className="flex items-center gap-1 rounded-[14px] border border-white/[0.07] bg-white/[0.025] p-1" aria-label="Switch role">
               {roles.map(({ id, label, short, icon: Icon }) => (
                 <button key={id} type="button" onClick={() => setRole(id)} aria-label={label} aria-pressed={role === id} className={`flex h-9 items-center gap-2 rounded-[10px] px-2.5 text-[11px] font-semibold transition sm:px-3 ${role === id ? "bg-[#202a2a] text-[#f3eee4] shadow-[inset_0_0_0_1px_rgba(255,255,255,.07)]" : "text-[#86928a] hover:bg-white/[0.035] hover:text-[#cfd4cc]"}`}>
@@ -374,7 +366,7 @@ function App() {
               <button type="button" onClick={() => void refreshBoard()} aria-label="Refresh board" className="ml-1 grid size-6 place-items-center rounded-md text-[#89958c] transition hover:bg-white/[0.07] hover:text-white"><RefreshCw size={12} /></button>
             </div>
             <button type="button" onClick={() => void runSimultaneousClaim()} disabled={!connected || simulating || openBundles.length === 0} className="inline-flex items-center justify-center gap-2.5 rounded-xl border border-[#e49a68]/30 bg-[#e49a68]/[0.09] px-4 py-3 text-xs font-bold text-[#f0b184] transition hover:border-[#e49a68]/55 hover:bg-[#e49a68]/[0.14] disabled:cursor-not-allowed disabled:opacity-40">
-              {simulating ? <RefreshCw size={15} className="animate-spin" /> : <Sparkles size={15} />}
+              {simulating ? <RefreshCw size={15} className="animate-spin" /> : <Zap size={15} />}
               {simulating ? "Two claims in flight…" : "Simulate simultaneous claim"}
             </button>
           </div>
@@ -466,14 +458,9 @@ function App() {
           <div className="min-w-0">
             <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
               <div>
-                <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-[#9a826e]"><span className="size-1.5 rounded-full bg-[#df9868]" />{isCoordinator ? "Shelter operations" : "Volunteer dispatch"}</div>
-                <h2 className="mt-2 text-[22px] font-semibold tracking-[-0.04em] text-[#efede5]">{isCoordinator ? "Shelter needs" : "Ready for pickup"}</h2>
+                {isCoordinator && <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-[#9a826e]"><span className="size-1.5 rounded-full bg-[#df9868]" />Shelter operations</div>}
+                <h2 className={`${isCoordinator ? "mt-2" : ""} text-[22px] font-semibold tracking-[-0.04em] text-[#efede5]`}>{isCoordinator ? "Shelter needs" : "Ready for pickup"}</h2>
                 <p className="mt-1 text-xs text-[#808d84]">{isCoordinator ? "Adjust priority as conditions change on the ground." : "Every unit updates the moment a claim is confirmed."}</p>
-              </div>
-              <div className="flex items-center gap-2 rounded-xl border border-white/[0.07] bg-[#121a1b] px-3 py-2.5 text-[10px] text-[#86928a]">
-                <span className={`size-1.5 rounded-full ${connected ? "bg-[#72bd8e]" : "bg-[#78837c]"}`} />
-                {connected ? "Live inventory" : "Waiting for connection"}
-                <ChevronDown size={13} className="ml-1 text-[#69766e]" />
               </div>
             </div>
 
@@ -518,7 +505,7 @@ function App() {
           </div>
 
           <aside className="space-y-4 xl:sticky xl:top-24">
-            <ActivityFeed events={events} connected={connected} />
+            <ActivityFeed events={events} />
             <section className="overflow-hidden rounded-[22px] border border-white/[0.075] bg-[#121a1b]">
               <div className="flex items-center justify-between border-b border-white/[0.07] px-5 py-4">
                 <div className="flex items-center gap-2.5"><div className="grid size-8 place-items-center rounded-xl bg-[#e0925f]/[0.09] text-[#d99a6d]"><AlertTriangle size={16} /></div><div><h2 className="text-sm font-semibold text-[#eeece4]">Shelter pulse</h2><p className="mt-0.5 text-[10px] text-[#77827b]">Current requests nearby</p></div></div>
@@ -536,21 +523,8 @@ function App() {
               {isCoordinator && <div className="border-t border-white/[0.06] px-5 py-3 text-[10px] text-[#748078]">Select a shelter card to revise its urgency.</div>}
             </section>
 
-            <section className="relative overflow-hidden rounded-[22px] border border-[#d88f5d]/15 bg-gradient-to-br from-[#8f5536]/[0.16] via-[#533b2c]/[0.08] to-[#121a1b] p-5">
-              <div className="absolute -right-5 -top-8 text-[#e0a074]/[0.06]"><Snowflake size={118} strokeWidth={1} /></div>
-              <div className="relative">
-                <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.17em] text-[#d09a71]"><Sparkles size={13} />Live dispatch</div>
-                <p className="mt-3 max-w-[240px] text-[17px] font-semibold leading-6 tracking-[-0.025em] text-[#e9e4d9]">One careful handoff can change someone’s night.</p>
-                <div className="mt-4 flex items-center gap-2 text-[10px] text-[#a38f7c]"><CheckCircle2 size={14} className="text-[#82b98f]" />Stock locks atomically at confirmation</div>
-              </div>
-            </section>
           </aside>
         </div>
-
-        <footer className="mt-10 flex flex-col justify-between gap-2 border-t border-white/[0.06] pt-5 text-[10px] text-[#657168] sm:flex-row sm:items-center">
-          <span>BlanketRun Live · Bengaluru winter relief dispatch</span>
-          <span className="flex items-center gap-1.5"><ShieldCheck size={12} /> Inventory confirmation is race-safe</span>
-        </footer>
       </main>
 
       {claimBundle && <ClaimDialog bundle={claimBundle} volunteerName={volunteerName} busy={claimBusy} onClose={() => setClaimBundle(null)} onSubmit={async (quantity) => { setClaimBusy(true); await submitClaim(claimBundle, quantity); setClaimBusy(false); }} />}

@@ -1,9 +1,8 @@
-import { Activity, ArrowDownRight, ArrowUpRight, Check, CircleAlert, Radio } from "lucide-react";
+import { Activity, ArrowDownRight, ArrowUpRight, Check, CircleAlert } from "lucide-react";
 import type { ActivityEvent } from "../types";
 
 interface ActivityFeedProps {
   events: ActivityEvent[];
-  connected: boolean;
 }
 
 const toneClass = {
@@ -20,7 +19,7 @@ function EventIcon({ tone }: { tone: ActivityEvent["tone"] }) {
   return <ArrowUpRight size={14} />;
 }
 
-export function ActivityFeed({ events, connected }: ActivityFeedProps) {
+export function ActivityFeed({ events }: ActivityFeedProps) {
   return (
     <section className="overflow-hidden rounded-[22px] border border-white/[0.075] bg-[#121a1b]">
       <div className="flex items-center justify-between border-b border-white/[0.07] px-5 py-4">
@@ -31,9 +30,6 @@ export function ActivityFeed({ events, connected }: ActivityFeedProps) {
             <p className="mt-0.5 text-[10px] text-[#77827b]">API-backed session activity</p>
           </div>
         </div>
-        <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#8d9b91]">
-          <Radio size={12} className={connected ? "text-[#78bf90]" : "text-[#768079]"} />{connected ? "Live" : "Waiting"}
-        </span>
       </div>
 
       {events.length === 0 ? (
@@ -59,8 +55,6 @@ export function ActivityFeed({ events, connected }: ActivityFeedProps) {
           ))}
         </ol>
       )}
-
-      <div className="border-t border-white/[0.06] px-5 py-3 text-[10px] text-[#647168]">Backend writes matching structured events to CloudWatch.</div>
     </section>
   );
 }
