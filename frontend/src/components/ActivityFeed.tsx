@@ -29,7 +29,7 @@ export function ActivityFeed({ events }: ActivityFeedProps) {
       ) : (
         <ol className="activity-list">
           {events.slice(0, 8).map((event) => {
-            const responseCode = event.event === "claim_reserved"
+            const responseCode = event.detail.includes("HTTP ") ? null : event.event === "claim_reserved"
               ? "200 OK"
               : event.event === "claim_conflict"
                 ? "409 Conflict"

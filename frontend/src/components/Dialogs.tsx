@@ -1,6 +1,29 @@
 import { Minus, Plus, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Bundle, Shelter, Urgency } from "../types";
+
+export function Modal({ children, titleId, busy, onClose }: {
+  children: ReactNode;
+  titleId: string;
+  busy: boolean;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return (
+    <dialog ref={ref} className="dialog-panel" aria-labelledby={titleId}
+      onCancel={event => {
+        event.preventDefault();
+        if (!busy) onClose();
+      }}>
+      {children}
+    </dialog>
+  );
+}
 
 interface ClaimDialogProps {
   bundle: Bundle;
@@ -16,11 +39,10 @@ export function ClaimDialog({ bundle, volunteerName, busy, onClose, onSubmit }: 
   useEffect(() => setQuantity(1), [bundle.id]);
 
   return (
-    <div className="dialog-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}>
-      <section role="dialog" aria-modal="true" aria-labelledby="claim-title" className="dialog-panel">
+    <Modal titleId="claim-title" busy={busy} onClose={onClose}>
         <div className="dialog-header">
           <div>
-            <p className="dialog-kicker">Atomic pickup reservation</p>
+            <p className="dialog-kicker">Pickup reservation</p>
             <h2 id="claim-title" className="dialog-title">Reserve this bundle</h2>
           </div>
           <button type="button" onClick={onClose} disabled={busy} aria-label="Close dialog" className="dismiss-button"><X size={18} /></button>
@@ -46,7 +68,7 @@ export function ClaimDialog({ bundle, volunteerName, busy, onClose, onSubmit }: 
           </div>
 
           <div className="dialog-note">
-            Stock is checked again when you confirm. If another volunteer gets there first, we’ll show live remaining stock and nearby alternatives.
+            Stock is checked again when you confirm. If another volunteer gets there first, we’ll show remaining stock and other available pickups.
           </div>
         </div>
 
@@ -54,8 +76,7 @@ export function ClaimDialog({ bundle, volunteerName, busy, onClose, onSubmit }: 
           <button type="button" onClick={onClose} disabled={busy} className="button-secondary">Keep browsing</button>
           <button type="button" onClick={() => onSubmit(quantity)} disabled={busy || cap < 1} className="button-primary">{busy ? "Checking stock…" : `Confirm ${quantity} ${bundle.unit}`}</button>
         </div>
-      </section>
-    </div>
+    </Modal>
   );
 }
 
@@ -78,8 +99,7 @@ export function UrgencyDialog({ shelter, busy, onClose, onSubmit }: UrgencyDialo
   const valid = note.trim().length >= 8 && note.trim().length <= 500;
 
   return (
-    <div className="dialog-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}>
-      <section role="dialog" aria-modal="true" aria-labelledby="urgency-title" className="dialog-panel">
+    <Modal titleId="urgency-title" busy={busy} onClose={onClose}>
         <div className="dialog-header">
           <div>
             <p className="dialog-kicker">Shelter coordinator</p>
@@ -107,16 +127,13 @@ export function UrgencyDialog({ shelter, busy, onClose, onSubmit }: UrgencyDialo
             <textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} rows={3} placeholder="Add a short, practical note for volunteers…" />
             <span className="field-counter tabular-nums">{note.length}/500 · at least 8 characters</span>
           </label>
-          {urgency !== shelter.urgency && urgency !== "NORMAL" && (
-            <div className="dialog-note">Raising this need to {urgency.toLowerCase()} will send an SNS coordinator alert.</div>
-          )}
+
         </div>
 
         <div className="dialog-footer">
           <button type="button" onClick={onClose} disabled={busy} className="button-secondary">Cancel</button>
           <button type="button" onClick={() => onSubmit(urgency, note.trim())} disabled={busy || !valid} className="button-primary">{busy ? "Publishing update…" : "Save shelter need"}</button>
         </div>
-      </section>
-    </div>
+    </Modal>
   );
 }

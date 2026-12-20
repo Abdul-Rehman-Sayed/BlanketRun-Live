@@ -32,14 +32,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const message = typeof payload.message === "string" ? payload.message : `Request failed (${response.status}).`;
     throw new ApiError(response.status, message, payload);
   }
-  return payload as T;
+  return { ...payload, httpStatus: response.status } as T;
 }
 
 export const api = {
   getBoard: () => request<BoardResponse>("/board"),
 
   createClaim: (input: { bundleId: string; volunteerId: string; quantity: number; expectedVersion: number }) =>
-    request<ClaimResponse>("/claims", { method: "POST", body: JSON.stringify(input) }),
+    request<ClaimResponse & { httpStatus: number }>("/claims", { method: "POST", body: JSON.stringify(input) }),
 
   completeClaim: (claimId: string) =>
     request<{ claim: ClaimResponse["claim"] }>(`/claims/${encodeURIComponent(claimId)}/complete`, {

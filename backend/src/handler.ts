@@ -638,7 +638,7 @@ async function handleHttp(event: FunctionUrlEvent): Promise<HttpResponse> {
       if (body.error) return body.error;
       const parsed = claimSchema.safeParse(body.value);
       if (!parsed.success) throw new ApiError(400, "INVALID_REQUEST", "Claim fields are invalid or contain unexpected values.");
-      return createClaim(parsed.data, requestId);
+      return await createClaim(parsed.data, requestId);
     }
 
     const completeMatch = path.match(/^\/claims\/([^/]+)\/complete$/);
@@ -647,7 +647,7 @@ async function handleHttp(event: FunctionUrlEvent): Promise<HttpResponse> {
       const body = readBody(event, true);
       if (body.error) return body.error;
       if (!emptyBodySchema.safeParse(body.value).success) throw new ApiError(400, "INVALID_REQUEST", "Completion body must be empty.");
-      return completeClaim(id, requestId);
+      return await completeClaim(id, requestId);
     }
 
     const urgencyMatch = path.match(/^\/shelters\/([^/]+)\/urgency$/);
@@ -657,7 +657,7 @@ async function handleHttp(event: FunctionUrlEvent): Promise<HttpResponse> {
       if (body.error) return body.error;
       const parsed = urgencySchema.safeParse(body.value);
       if (!parsed.success) throw new ApiError(400, "INVALID_REQUEST", "Urgency fields are invalid or contain unexpected values.");
-      return updateShelterUrgency(id, parsed.data, requestId);
+      return await updateShelterUrgency(id, parsed.data, requestId);
     }
 
     if (path === "/board" || path === "/claims" || /^\/claims\/[^/]+\/complete$/.test(path) || /^\/shelters\/[^/]+\/urgency$/.test(path)) {
