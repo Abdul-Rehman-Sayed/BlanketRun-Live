@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { LocateFixed } from "lucide-react";
 import { locations, km, type Point, type Recommendation } from "../lib/dispatchEngine";
 import { label } from "../dispatch";
+import { Modal } from "./Dialogs";
 
 const areas = [
   ["Majestic","blr-majestic-thermal-layers"], ["Gandhi Nagar","shelter-majestic-transit"],
@@ -10,7 +11,7 @@ const areas = [
   ["Whitefield","blr-whitefield-quilts"]
 ];
 
-export function Location({ change }: { change: (origin?: Point) => void }) {
+export function Location({ change }: { change: (origin?: Point, area?: string) => void }) {
   const [area,setArea] = useState("");
   const [message,setMessage] = useState("");
   const token = useRef(0);
@@ -32,7 +33,7 @@ export function Location({ change }: { change: (origin?: Point) => void }) {
       token.current++;
       setMessage("");
       setArea(event.target.value);
-      change(locations[event.target.value]);
+      change(locations[event.target.value], event.target.selectedOptions[0]?.text);
     }}>
       <option value="">Starting area</option>
       {area === "gps" && <option value="gps">My location</option>}
@@ -43,14 +44,33 @@ export function Location({ change }: { change: (origin?: Point) => void }) {
   </div>;
 }
 
-export function Explanation({result}: {result: Recommendation}) {
+export function Explanation({result, sameArea}: {result: Recommendation; sameArea: boolean}) {
+  const [open, setOpen] = useState(false);
+  const titleId = useId();
   const {shelter,occupancy,approach,leg,combined,score,factors} = result;
-  return <details className="why">
-    <summary>Why this pickup?</summary>
-    <p>{label(shelter.urgency)} urgency{occupancy !== undefined && " · " + Math.round(occupancy*100) + "% occupancy"} · {result.bundle.availableQty} of {result.bundle.totalQty} available</p>
-    <p>Straight line · To pickup {km(approach)} · To shelter {km(leg)} · Total {km(combined)}</p>
-    <b>Dispatch score · {score.toFixed(1)}/100</b>
-    {factors.map(f => <div className="line" key={f.title}>{f.title} ({f.weight}%)
-      <span>{f.signal === undefined ? "Weight redistributed" : f.points.toFixed(1) + " pts"}</span></div>)}
-  </details>;
+  let accumulated = 0;
+  return <>
+    <button className="soft" aria-haspopup="dialog" onClick={() => setOpen(true)}>Why this pickup?</button>
+    {open && <Modal titleId={titleId} busy={false} onClose={() => setOpen(false)}>
+      <div className="dialog-body scorePanel">
+        <h2 id={titleId}>Why this pickup?</h2>
+        <p>{result.bundle.name} serves {shelter.name}, which has {label(shelter.urgency).toLowerCase()} urgency
+          {occupancy !== undefined && " and " + Math.round(occupancy * 100) + "% occupancy"}. {result.bundle.availableQty} of {result.bundle.totalQty} units are available.</p>
+        <strong className="scoreValue">{score.toFixed(1)} <small>/ 100 dispatch score</small></strong>
+        {factors.map(factor => {
+          const before = Math.round(accumulated * 10);
+          accumulated += factor.points;
+          const contribution = (Math.round(accumulated * 10) - before) / 10;
+          return <div className="scoreFactor" key={factor.title}>
+            <div className="line">{factor.title}<span>{factor.signal === undefined ? "Weight redistributed" : contribution.toFixed(1) + " pts"}</span></div>
+            <progress aria-label={factor.title + " contribution"} value={contribution} max={100}/>
+          </div>;
+        })}
+        <p>Approximate straight-line distances</p>
+        <p>To pickup · {sameArea ? "Same area" : km(approach)}<br/>
+          To shelter · {km(leg)}{!sameArea && combined !== undefined && <><br/>Total · {km(combined)}</>}</p>
+        <button className="soft" onClick={() => setOpen(false)}>Close</button>
+      </div>
+    </Modal>}
+  </>;
 }

@@ -1,7 +1,10 @@
-import type { Claim, Shelter } from "../types";
+﻿import type { Claim, Shelter } from "../types";
+import { remainingSeconds } from "./time.ts";
 
 type Snapshot = Pick<Shelter, "id" | "urgency" | "urgencyNote" | "version" | "name">;
-export interface HoldRecord extends Claim {
+export interface HoldRecord extends Omit<Claim, "createdAt" | "expiresAt"> {
+  createdAt?: string | number;
+  expiresAt?: string | number;
   original?: Snapshot;
   latest?: Snapshot;
   change?: { previous: Snapshot; current: Snapshot };
@@ -15,7 +18,7 @@ export function snapshot(item?: Shelter): Snapshot | undefined {
 }
 
 export function active(item: HoldRecord) {
-  return item.status === "RESERVED" && !item.unavailable && (item.expiresAt ?? 0) > Date.now()/1000;
+  return item.status === "RESERVED" && !item.unavailable && remainingSeconds(item.expiresAt) > 0;
 }
 
 export function reassess(item: HoldRecord, shelters: Shelter[]): HoldRecord {

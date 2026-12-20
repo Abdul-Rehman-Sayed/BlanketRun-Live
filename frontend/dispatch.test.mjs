@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { distance, rankPickups } from "./src/lib/dispatchEngine.ts";
-import { active, reassess } from "./src/lib/session.ts";
+import { active, loadHolds, reassess } from "./src/lib/session.ts";
+import { remainingSeconds, reservationTime } from "./src/lib/time.ts";
 import { isEscalation } from "./src/dispatch.ts";
 
 const stock = {id:"a", availableQty:4, totalQty:5, status:"OPEN", destinationShelterId:"s"};
@@ -48,4 +49,36 @@ test("Ended holds stop receiving changes", () => {
   const old = {...hold,expiresAt:1};
   assert.equal(active(old),false);
   assert.equal(reassess(old,[{...shelter,version:2,urgency:"NORMAL"}]),old);
+});
+
+test("Reservation timestamps display in IST for ISO strings and Unix timestamps", () => {
+  const iso = "2026-12-20T06:45:00.000Z";
+  const epoch = Date.parse(iso);
+  for (const value of [iso, epoch, epoch / 1000, String(epoch / 1000)]) {
+    assert.equal(reservationTime(value), "Reserved at 12:15 PM · 20 Dec");
+  }
+  assert.equal(reservationTime("2026-12-20T21:30:00Z"), "Reserved at 3:00 AM · 21 Dec");
+  for (const value of [undefined, null, "", "Invalid Date", "2026-13-20T12:00:00Z", "2026-02-30T12:00:00Z", NaN]) {
+    assert.equal(reservationTime(value), undefined);
+  }
+});
+
+test("Legacy session records keep their expiry independently of the reservation time", () => {
+  const expiry = Date.parse("2026-12-20T07:00:00Z");
+  globalThis.sessionStorage = { getItem: () => JSON.stringify([
+    null, { id: "missing-time", expiresAt: expiry / 1000 },
+    { id: "malformed-time", createdAt: "bad", expiresAt: expiry }
+  ]) };
+  try {
+    const legacy = loadHolds();
+    assert.equal(legacy.length, 2);
+    for (const item of legacy) {
+      assert.equal(reservationTime(item.createdAt), undefined);
+      assert.equal(remainingSeconds(item.expiresAt, expiry - 299_500), 300);
+      assert.equal(remainingSeconds(item.expiresAt, expiry), 0);
+    }
+    assert.equal(remainingSeconds("bad", expiry), 0);
+  } finally {
+    delete globalThis.sessionStorage;
+  }
 });

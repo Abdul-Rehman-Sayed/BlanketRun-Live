@@ -10,7 +10,7 @@ import { ClaimDialog, UrgencyDialog } from "./components/Dialogs";
 import { api, apiConfigured, ApiError, conflictFrom } from "./lib/api";
 import type { ActivityEvent, BoardResponse, Bundle, ConflictResponse, Role, Shelter, Urgency } from "./types";
 
-import { rankPickups, km, type Point } from "./lib/dispatchEngine";
+import { rankPickups, km, matchesStartingArea, type Point } from "./lib/dispatchEngine";
 import { active, loadHolds, reassess, snapshot, type HoldRecord } from "./lib/session";
 import { Location, Explanation } from "./components/Location";
 
@@ -92,6 +92,8 @@ function App() {
   const [mapOpen,setMapOpen] = useState(false);
   const [selected,select] = useState("");
   const [origin,setOrigin] = useState<Point>();
+  const [mapFocus, setMapFocus] = useState(0);
+  const [startingArea, setStartingArea] = useState<string>();
   const [refreshing,setRefreshing] = useState(false);
   const reminders = useRef(new Set<string>());
   const sequence = useRef(0);
@@ -184,6 +186,7 @@ function App() {
   ).sort((a,b) => rank(a) - rank(b) || b.availableQty - a.availableQty || a.id.localeCompare(b.id));
   const recommendation = rankPickups(visible,shelters,origin)[0];
   const priority = recommendation?.bundle;
+  const sameArea = !!origin && !!priority && matchesStartingArea(startingArea, priority.pickupLocation.area);
   const allRanked = rankPickups(bundles,shelters,origin);
   const alternatives = conflict ? allRanked.filter(item => item.bundle.id !== conflict.failed.id)
     .sort((a,b) => Number(b.bundle.category === conflict.failed.category) - Number(a.bundle.category === conflict.failed.category))
@@ -193,7 +196,7 @@ function App() {
     if (!visible.some(item => item.id === id)) reset();
     select(id);
     setMapOpen(true);
-    requestAnimationFrame(() => document.getElementById("inventory")?.scrollIntoView());
+    setMapFocus(value => value + 1);
   }
   function showList() {
     setMapOpen(false);
@@ -313,7 +316,7 @@ function App() {
   };
 
   const controls = <>
-    <span className="sync">{refreshing ? "Refreshing…" : connected ? "Synced" : "Unavailable"}{syncedAt && " · Last sync " + nowLabel(syncedAt)}</span>
+    <span className="sync">{refreshing ? "Refreshing…" : connected && syncedAt ? "Updated " + nowLabel(syncedAt) : "Unavailable"}</span>
     <button aria-label="Refresh board" disabled={refreshing || !apiConfigured} onClick={() => void refreshBoard()}>
       <RefreshCw size={17} className={refreshing ? "animate-spin" : ""}/>
     </button>
@@ -392,9 +395,9 @@ function App() {
               <span>{isCoordinator ? `${target.peoplePresent} / ${target.capacity} people` : `${priority?.availableQty} available · ${priority?.pickupWindow}`}</span>
             </div>
             {!isCoordinator && recommendation && <div className="reason">
-              <Explanation result={recommendation}/>
-              <small>{recommendation.approach !== undefined ? km(recommendation.approach) + " to pickup" :
-                recommendation.leg !== undefined ? km(recommendation.leg) + " to shelter" : "Distance unavailable"} · straight line</small>
+              <Explanation result={recommendation} sameArea={sameArea}/>
+              <small>{sameArea ? "Same area" : recommendation.approach !== undefined ? km(recommendation.approach) + " to pickup · straight line" :
+                recommendation.leg !== undefined ? km(recommendation.leg) + " to shelter · straight line" : "Distance unavailable"}</small>
             </div>}
           </section>
         ) : loading && !board ? <div className="skeleton-card" role="status">Loading dispatch board…</div> : null}
@@ -440,7 +443,7 @@ function App() {
                   <button aria-pressed={!mapOpen} onClick={showList}>List</button>
                   <button aria-pressed={mapOpen} onClick={() => { if (!selected && priority) select(priority.id); setMapOpen(true); }}>Map</button>
                 </div>
-                <Location change={setOrigin}/>
+                <Location change={(point, area) => { setOrigin(point); setStartingArea(area); }}/>
               </div>
               <div className="line head"><h2>{isCoordinator ? "Pickup stock" : "Available pickups"}</h2>
                 <label className="search"><Search size={16}/>
@@ -453,7 +456,7 @@ function App() {
               {mapOpen ? <Suspense fallback={<p>Loading map…</p>}>
                 <DispatchMap bundles={visible} all={bundles} shelters={shelters} selected={selected} select={select}
                   reserve={isCoordinator ? undefined : setClaimBundle} edit={isCoordinator ? setUrgencyTarget : undefined}
-                  origin={origin} disabled={disabled} list={showList}/>
+                  origin={origin} startingArea={startingArea} focusRequest={mapFocus} disabled={disabled} list={showList}/>
               </Suspense> : visible.map(item => <BundleCard selected={selected === item.id} onMap={() => openMap(item.id)} key={item.id} bundle={item} shelter={destination(item)}
                 coordinator={isCoordinator} onReserve={setClaimBundle} disabled={disabled}/>)}
               {!visible.length && <div className="empty">

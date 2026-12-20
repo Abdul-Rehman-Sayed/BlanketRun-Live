@@ -104,4 +104,4 @@ Future work includes authenticated roles, durable reservation history and verifi
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Mapping by [Leaflet](https://leafletjs.com/). Icons by [Lucide](https://lucide.dev/), typography by [Inter](https://rsms.me/inter/). Relief artwork supplied in the project design kit. Open-source dependencies include React, Vite, Tailwind CSS, Zod and AWS SDK for JavaScript.
 
-ChatGPT and Codex assisted with architecture, implementation, interface design, debugging, test automation and documentation. Runtime ranking and briefing use deterministic local calculations.
+Codex assisted with architecture, implementation, interface design, debugging, test automation and documentation. Runtime ranking and briefing use deterministic local calculations.

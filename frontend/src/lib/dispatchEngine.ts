@@ -26,6 +26,10 @@ export function km(value?: number) {
   return value === undefined ? "Unavailable" : value.toFixed(1) + " km";
 }
 
+export function matchesStartingArea(startingArea: string | undefined, pickupArea: string) {
+  return !!startingArea && (pickupArea + " ").toLowerCase().startsWith(startingArea.toLowerCase() + " ");
+}
+
 const urgency: Record<Urgency, number> = { CRITICAL: 1, HIGH: .65, NORMAL: .25 };
 const decay = (d?: number) => d === undefined ? undefined : 5 / (5 + d);
 const positive = (n: number) => Number.isSafeInteger(n) && n > 0;

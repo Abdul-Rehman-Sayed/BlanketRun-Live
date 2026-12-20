@@ -1,11 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+﻿import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Building2, LocateFixed, MapPin, Maximize2, Minimize2, Package, Scan } from "lucide-react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { label } from "../dispatch";
-import { distance, km, locations, type Point } from "../lib/dispatchEngine";
+import { distance, km, locations, matchesStartingArea, type Point } from "../lib/dispatchEngine";
 import type { Bundle, Shelter } from "../types";
 
 interface Props {
+  focusRequest: number;
+  startingArea?: string;
   bundles: Bundle[];
   all: Bundle[];
   shelters: Shelter[];
@@ -18,121 +22,266 @@ interface Props {
   list: () => void;
 }
 
-function fit(map: L.Map, points: Point[]) {
-  if (points.length) map.fitBounds(points, { padding: [35,35], maxZoom: 14, animate: false });
-  else map.setView([12.97,77.61],11);
+type MarkerKind = "stock" | "person" | Shelter["urgency"];
+interface MapPoint {
+  id: string;
+  point: Point;
+  kind: MarkerKind;
+  name: string;
+  area: string;
+  quantity?: number;
 }
 
-export default function DispatchMap({bundles, all, shelters, selected, select, origin, reserve, edit, disabled, list}: Props) {
-  const root = useRef<HTMLDivElement>(null);
-  const map = useRef<L.Map | null>(null);
-  const [revision,setRevision] = useState(0);
+const center: Point = [12.97, 77.61];
+const attribution = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>';
+const markerIcon = (kind: MarkerKind) => kind === "stock" ? Package : kind === "person" ? MapPin : Building2;
+
+function MarkerContent({ point }: { point: MapPoint }) {
+  const Icon = markerIcon(point.kind);
+  return <><Icon size={17} aria-hidden="true"/>{point.quantity !== undefined && <span>{point.quantity}</span>}</>;
+}
+
+function fit(map: L.Map, points: Point[]) {
+  if (points.length) map.fitBounds(points, { padding: [45, 45], maxZoom: 14, animate: false });
+  else map.setView(center, 11);
+}
+
+interface MapViewProps {
+  points: MapPoint[];
+  selected: string;
+  destination?: string;
+  select: Props["select"];
+}
+
+function StreetMap({ points, selected, destination, select, onFailure, origin }: MapViewProps & {
+  origin?: Point;
+  onFailure: () => void;
+}) {
+  const canvas = useRef<HTMLDivElement>(null);
+  const map = useRef<L.Map>(null);
+  const [ready, setReady] = useState(false);
+  const [zoomRevision, setZoomRevision] = useState(0);
+  const initialPoints = useRef(points);
+  const lastFocus = useRef<string>(undefined);
+  useEffect(() => {
+    const element = canvas.current!;
+    const instance = L.map(element, { scrollWheelZoom: false, attributionControl: false });
+    map.current = instance;
+    L.control.attribution({ prefix: false }).addTo(instance);
+    const layer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution, maxZoom: 19, referrerPolicy: "strict-origin-when-cross-origin", keepBuffer: 1
+    });
+    let usable = false;
+    let failed = false;
+    let timeout: number | undefined;
+    layer.on("loading", () => {
+      usable = failed = false;
+      window.clearTimeout(timeout);
+      timeout = window.setTimeout(() => { if (!usable) onFailure(); }, 12000);
+    });
+    layer.on("tileload", () => { usable = true; setReady(true); });
+    layer.on("tileerror", () => { failed = true; });
+    layer.on("load", () => {
+      window.clearTimeout(timeout);
+      if (failed && !usable) onFailure();
+    });
+    fit(instance, initialPoints.current.filter(point => point.kind !== "person").map(point => point.point));
+    instance.on("zoomend", () => setZoomRevision(value => value + 1));
+    layer.addTo(instance);
+    const observer = new ResizeObserver(() => instance.invalidateSize({ pan: false }));
+    observer.observe(element);
+    const frame = requestAnimationFrame(() => instance.invalidateSize({ pan: false }));
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timeout);
+      observer.disconnect();
+      instance.remove();
+      map.current = null;
+      lastFocus.current = undefined;
+    };
+  }, [onFailure]);
+
+  useEffect(() => {
+    const instance = map.current!;
+    const group = L.layerGroup().addTo(instance);
+    const start = points.find(point => point.id === selected);
+    const end = points.find(point => point.id === destination);
+    const displayed = new Map<string, L.LatLng>();
+    const occupied: { position: L.Point; width: number }[] = [];
+    const ordered = [...points].sort((a, b) => Number(b.id === selected) - Number(a.id === selected));
+    for (const point of ordered) {
+      const active = point.id === selected || point.id === destination;
+      const size: [number, number] = [point.kind === "stock" ? 49 : 34, 34];
+      const anchor = instance.project(point.point);
+      let position = anchor;
+      const overlaps = () => occupied.some(other =>
+        Math.abs(other.position.x - position.x) < (other.width + size[0]) / 2 + 4 &&
+        Math.abs(other.position.y - position.y) < 38);
+      for (let step = 0; overlaps() && step < 24; step++) {
+        const radius = 42 * (1 + Math.floor(step / 8));
+        const angle = step * Math.PI / 4;
+        position = anchor.add([radius * Math.cos(angle), radius * Math.sin(angle)]);
+      }
+      occupied.push({ position, width: size[0] });
+      const location = instance.unproject(position);
+      displayed.set(point.id, location);
+      const icon = L.divIcon({
+        className: "marker " + point.kind + (active ? " chosen" : ""),
+        html: renderToStaticMarkup(<MarkerContent point={point}/>), iconSize: size
+      });
+      const marker = L.marker(location, { icon, title: point.name, zIndexOffset: active ? 500 : 0 }).addTo(group);
+      marker.getElement()?.setAttribute("aria-label", point.name);
+      marker.on("click", () => select(point.id));
+    }
+    const from = displayed.get(selected);
+    const to = destination && displayed.get(destination);
+    if (from && to) L.polyline([from, to], {
+      color: "#086c63", dashArray: "4 7", weight: 3, interactive: false
+    }).addTo(group);
+    const focus = selected + ":" + (destination ?? "");
+    if (start && lastFocus.current !== focus) {
+      if (end && !instance.getBounds().pad(-.12).contains(L.latLngBounds([start.point, end.point]))) {
+        fit(instance, [start.point, end.point]);
+      } else if (!instance.getBounds().pad(-.12).contains(start.point)) {
+        instance.panTo(start.point, { animate: false });
+      }
+    }
+    lastFocus.current = focus;
+    return () => { group.remove(); };
+  }, [points, selected, destination, select, zoomRevision]);
+
+  return <>
+    <div className="mapCanvas" ref={canvas}/>
+    {!ready && <p className="mapLoading" role="status">Loading street map…</p>}
+    <div className="streetTools">
+      <button aria-label="Fit dispatch locations" title="Fit dispatch locations" onClick={() =>
+        map.current && fit(map.current, points.filter(point => point.kind !== "person").map(point => point.point))}><Scan size={17}/></button>
+      <button aria-label="Recenter map" title="Recenter map" onClick={() =>
+        map.current?.setView(origin ?? center, 12, { animate: false })}><LocateFixed size={17}/></button>
+    </div>
+  </>;
+}
+
+function AreaOverview({ points, selected, destination, select }: MapViewProps) {
+  const grid = useId();
+  const locations = points.filter(point => point.kind !== "person");
+  if (!locations.length) return <p className="overviewEmpty">No dispatch locations are available.</p>;
+  const local = [...locations.map(point => point.point)];
+  const west = Math.min(...local.map(point => point[1]));
+  const east = Math.max(...local.map(point => point[1]));
+  const south = Math.min(...local.map(point => point[0]));
+  const north = Math.max(...local.map(point => point[0]));
+  const midLat = (north + south) / 2;
+  const lonScale = Math.cos(midLat * Math.PI / 180);
+  const scale = Math.min(530 / Math.max(.025, (east - west) * lonScale), 230 / Math.max(.025, north - south));
+  const project = ([lat, lon]: Point) => [320 + (lon - (east + west) / 2) * lonScale * scale, 160 - (lat - midLat) * scale];
+  const visible = points.filter(point => {
+    const [x, y] = project(point.point);
+    return x > 20 && x < 620 && y > 25 && y < 287;
+  });
+  const start = visible.find(point => point.id === selected);
+  const end = visible.find(point => point.id === destination);
+  const from = start && project(start.point);
+  const to = end && project(end.point);
+  return <svg className="overview" viewBox="0 0 640 320" role="group" aria-label="Dispatch locations by latitude and longitude">
+    <defs><pattern id={grid} width={32} height={32} patternUnits="userSpaceOnUse">
+      <path d="M 32 0 H 0 V 32" fill="none" stroke="#dce9e6" strokeWidth={1}/>
+    </pattern></defs>
+    <rect width="100%" height="100%" fill={`url(#${grid})`}/>
+    <text x={19} y={25} className="overviewLabel">N ↑</text>
+    {from && to && <line x1={from[0]} y1={from[1]} x2={to[0]} y2={to[1]} stroke="#086c63" strokeWidth={3} strokeDasharray="4 6"/>}
+    {[...visible].sort((a, b) => Number(a.id === selected) - Number(b.id === selected)).map(point => {
+      const [x, y] = project(point.point);
+      const size = point.kind === "stock" ? 46 : 34;
+      const active = point.id === selected || point.id === destination;
+      return <foreignObject key={point.id} x={x - size / 2} y={y - 17} width={size} height={34}>
+        <button className={`marker ${point.kind}${active ? " chosen" : ""}`} aria-label={point.name}
+          title={point.name} onClick={() => select(point.id)}><MarkerContent point={point}/></button>
+      </foreignObject>;
+    })}
+    {visible.filter(point => point.kind === "stock").map(point => {
+      const [x, y] = project(point.point);
+      return <text className="overviewLabel" key={point.id} textAnchor="middle" x={x} y={y + 34}>{point.area}</text>;
+    })}
+  </svg>;
+}
+
+export default function DispatchMap({ bundles, all, shelters, selected, select, origin, startingArea, focusRequest, reserve, edit, disabled, list }: Props) {
   const [failed, setFailed] = useState(false);
-  const pickup = bundles.find(item => item.id === selected);
+  const [expanded, setExpanded] = useState(false);
+  const section = useRef<HTMLElement>(null);
+  const onFailure = useMemo(() => () => setFailed(true), []);
+  const pickup = all.find(item => item.id === selected);
   const shelter = shelters.find(item => item.id === selected);
   const destination = shelters.find(item => item.id === pickup?.destinationShelterId);
-  const point = locations[selected];
+  const point = selected === "self" ? origin : locations[selected];
   const end = destination && locations[destination.id];
-  const points = [...bundles,...shelters].flatMap(item => locations[item.id] ? [locations[item.id]!] : []);
-  if (origin) points.push(origin);
-  const initial = useRef(points);
-
-  useEffect(() => {
-    const instance = L.map(root.current!, {scrollWheelZoom:false, attributionControl:false});
-    map.current = instance;
-    L.control.attribution({prefix:false}).addTo(instance);
-    fit(instance,initial.current);
-    instance.on("moveend", () => setRevision(value => value + 1));
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
-      maxZoom:19, referrerPolicy:"strict-origin-when-cross-origin", keepBuffer: 1
-    }).on("tileerror", () => setFailed(true)).addTo(instance);
-    const observer = new ResizeObserver(() => instance.invalidateSize());
-    observer.observe(root.current!);
-    return () => { observer.disconnect(); instance.remove(); map.current = null; };
-  }, []);
-
-  useEffect(() => {
-    const group = L.layerGroup().addTo(map.current!);
-    const displayedPoints = new Map<string,L.LatLng>();
-    const occupied: L.Point[] = [L.point(35,35), L.point(35,78)];
-    const instance = map.current!;
-    function mark(position: Point, kind: string, title: string, id: string, text: string) {
-      const active = id === selected || id === destination?.id;
-      const icon = L.divIcon({className: "marker " + kind + (active ? " chosen" : ""),
-        html: "<span>" + text + "</span>", iconSize:[34,34]});
-      const anchor = instance.latLngToContainerPoint(position);
-      let pixel = anchor;
-      const size = instance.getSize();
-      const inside = (p: L.Point) => p.x >= 22 && p.x <= size.x - 22 && p.y >= 22 && p.y <= size.y - 35;
-      const overlaps = () => occupied.some(p => p.distanceTo(pixel) < 56);
-      for (let step = 1; step < 100 && (overlaps() || (inside(anchor) && !inside(pixel))); step++) {
-        const radius = 66 * Math.ceil(step / 8);
-        pixel = anchor.add([radius * Math.cos(step * Math.PI / 4),radius * Math.sin(step * Math.PI / 4)]);
-      }
-      occupied.push(pixel);
-      const displayed = instance.containerPointToLatLng(pixel);
-      if (pixel !== anchor) L.polyline([position,displayed],{color:"#526976",weight:1}).addTo(group);
-      displayedPoints.set(id,displayed);
-      const marker = L.marker(displayed,{icon,title,zIndexOffset:active?500:0}).addTo(group);
-      marker.getElement()?.setAttribute("aria-label",title);
-      marker.on("click",()=>select(id));
-    }
-    for (const item of bundles) {
-      const pos = locations[item.id];
-      if (pos) mark(pos,"stock",item.name + " · " + item.availableQty + " available",item.id,String(Number(item.availableQty)));
+  const points = useMemo(() => {
+    const visible = pickup && !bundles.some(item => item.id === pickup.id) ? [...bundles, pickup] : bundles;
+    const entries: MapPoint[] = [];
+    for (const item of visible) {
+      const point = locations[item.id];
+      if (point) entries.push({ id: item.id, point, kind: "stock", name: `${item.name} · ${item.availableQty} available`,
+        quantity: item.availableQty, area: item.pickupLocation.area });
     }
     for (const item of shelters) {
-      const pos = locations[item.id];
-      if (pos) mark(pos,item.urgency,item.name + " · " + label(item.urgency),item.id,item.urgency[0]);
+      const point = locations[item.id];
+      if (point) entries.push({ id: item.id, point, kind: item.urgency, name: `${item.name} · ${label(item.urgency)}`, area: item.area });
     }
-    if (origin) mark(origin,"person","Your location","self","You");
-    const from = displayedPoints.get(selected);
-    const to = destination && displayedPoints.get(destination.id);
-    if (pickup && from && to) {
-      L.polyline([from,to],{color:"#086c63",dashArray:"3 5",weight:3}).addTo(group);
-    }
-    return () => { group.remove(); };
-  }, [bundles,shelters,selected,destination,origin,point,end,pickup,select,revision]);
-
+    if (origin) entries.push({ id: "self", point: origin, kind: "person", name: "Starting position", area: "" });
+    return entries;
+  }, [bundles, pickup, shelters, origin]);
   useEffect(() => {
-    const position = selected === "self" ? origin : point;
-    if (position && !map.current?.getBounds().contains(position)) map.current?.panTo(position);
-  }, [selected, point, origin]);
-
-  return <section className="geo">
-    <p>Illustrative Bengaluru locations · Tiles and directions may reveal the viewed area to the provider.</p>
-    <div className="legend">
-      <span>● Pickup quantity</span><span>N Normal</span><span>H High</span><span>C Critical</span>
-      {origin && <span>You</span>}
+    if (focusRequest) section.current?.scrollIntoView({ block: "start" });
+  }, [focusRequest]);
+  const view = { points, selected, destination: destination?.id, select };
+  return <section className={`geo${expanded ? " geoExpanded" : ""}`} ref={section} aria-label="Dispatch map">
+    <div className="mapHeading">
+      <div><h3>Dispatch map</h3><p>Illustrative locations in Bengaluru</p></div>
+      <button className="soft" aria-pressed={expanded} onClick={() => {
+        setExpanded(value => !value);
+        requestAnimationFrame(() => section.current?.scrollIntoView({ block: "start" }));
+      }}>{expanded ? <Minimize2 size={16}/> : <Maximize2 size={16}/>} {expanded ? "Collapse map" : "Expand map"}</button>
     </div>
-    <select aria-label="Select map point" value={selected} onChange={event=>select(event.target.value)}>
+    <select aria-label="Select map point" value={points.some(point => point.id === selected) ? selected : ""} onChange={event => select(event.target.value)}>
       <option value="">Select map point</option>
-      {[...bundles,...shelters].map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-      {origin && <option value="self">Your location</option>}
+      {points.map(point => <option key={point.id} value={point.id}>{point.name}</option>)}
     </select>
-    <div className="mapCanvas" ref={root}/>
-    {failed && <p role="alert">Map tiles unavailable. <button onClick={list}>Use list</button></p>}
-    <div className="mapTools">
-      <button onClick={() => fit(map.current!, points)}>Fit all</button>
-      <button onClick={() => map.current?.setView(origin ?? [12.97,77.61],12)}>Recenter</button>
+    <div className={`mapSurface${failed ? " mapFallback" : ""}`}>
+      {failed ? <>
+        <div className="fallbackHeading"><strong role="status">Area overview · Street map unavailable</strong></div>
+        <AreaOverview {...view}/>
+        <div className="fallbackActions">
+          <button className="soft" onClick={() => setFailed(false)}>Retry map</button>
+          <button className="soft" onClick={list}>Return to list</button>
+        </div>
+      </> : <StreetMap {...view} onFailure={onFailure} origin={origin}/>}
+      <div className="legend" aria-label="Map legend">
+        <span className="stock"><Package size={14}/>Pickup</span>
+        <span className="CRITICAL"><Building2 size={14}/>Critical</span>
+        <span className="HIGH"><Building2 size={14}/>High</span>
+        <span className="NORMAL"><Building2 size={14}/>Normal</span>
+        {origin && <span className="person"><MapPin size={14}/>Start</span>}
+      </div>
     </div>
-    {selected && !point && selected !== "self" && <p>Location unavailable for this selection.</p>}
-    {pickup && <>
-      <h3>{pickup.name} · {pickup.availableQty} available</h3>
-      <p>{pickup.pickupLocation.area} · {pickup.pickupWindow} → {destination?.name || "Unassigned"}</p>
-      {origin && <p>To pickup · {km(distance(origin,point))}</p>}
-      {end && point && <p>Dotted line · Straight-line connection to shelter · {km(distance(point,end))}</p>}
-      {reserve && <button className="soft" disabled={disabled || pickup.availableQty <= 0 || pickup.status !== "OPEN"} onClick={() => reserve(pickup)}>Reserve</button>}
-    </>}
-    {shelter && <>
-      <h3>{shelter.name} · {shelter.area}</h3>
-      <p>{label(shelter.urgency)} · {shelter.peoplePresent}/{shelter.capacity} people · {shelter.urgencyNote}</p>
-      <p>Assigned stock · {all.filter(item => item.destinationShelterId === selected && item.availableQty > 0 && item.status === "OPEN")
-        .map(item => item.name + " × " + item.availableQty).join(", ") || "None available"}</p>
-      {edit && <button className="soft" disabled={disabled} onClick={() => edit(shelter)}>Update need</button>}
-    </>}
-    {point && (pickup || shelter) && <a target="_blank" rel="noreferrer" href={"https://www.google.com/maps/dir/?api=1&destination="+point.join(",")}>Directions to demo point ↗</a>}
-    {!pickup && !shelter && <p>{selected === "self" ? "Your selected position" : "Choose a pickup or shelter for details."}</p>}
+    <div className="mapSelection" aria-live="polite">
+      {selected && !point && <p>Location unavailable for this selection.</p>}
+      {pickup && <>
+        <h3>{pickup.name} · {pickup.availableQty} available</h3>
+        <p>{pickup.pickupLocation.area} · {pickup.pickupWindow} → {destination?.name || "Unassigned"}</p>
+        {origin && <p>To pickup · {matchesStartingArea(startingArea, pickup.pickupLocation.area) ? "Same area" : `${km(distance(origin, point))} straight line`}</p>}
+        {end && point && <p>Dotted line · {km(distance(point, end))} straight line to shelter</p>}
+        {reserve && <button className="soft" disabled={disabled || pickup.availableQty <= 0 || pickup.status !== "OPEN"} onClick={() => reserve(pickup)}>Reserve</button>}
+      </>}
+      {shelter && <>
+        <h3>{shelter.name} · {shelter.area}</h3>
+        <p>{label(shelter.urgency)} · {shelter.peoplePresent}/{shelter.capacity} people · {shelter.urgencyNote}</p>
+        <p>Assigned stock · {all.filter(item => item.destinationShelterId === selected && item.availableQty > 0 && item.status === "OPEN")
+          .map(item => item.name + " × " + item.availableQty).join(", ") || "None available"}</p>
+        {edit && <button className="soft" disabled={disabled} onClick={() => edit(shelter)}>Update need</button>}
+      </>}
+      {point && (pickup || shelter) && <a target="_blank" rel="noreferrer" href={"https://www.google.com/maps/dir/?api=1&destination=" + point.join(",")}>Directions to demo point ↗</a>}
+      {!pickup && !shelter && <p>{selected === "self" ? "Your selected starting position" : "Choose a pickup or shelter for details."}</p>}
+    </div>
   </section>;
 }
