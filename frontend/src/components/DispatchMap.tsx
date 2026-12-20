@@ -35,6 +35,7 @@ interface MapPoint {
 const center: Point = [12.97, 77.61];
 const attribution = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>';
 const markerIcon = (kind: MarkerKind) => kind === "stock" ? Package : kind === "person" ? MapPin : Building2;
+const markerWidth = (point: MapPoint) => point.quantity === undefined ? 34 : Math.max(49, 31 + String(point.quantity).length * 8);
 
 function MarkerContent({ point }: { point: MapPoint }) {
   const Icon = markerIcon(point.kind);
@@ -111,7 +112,7 @@ function StreetMap({ points, selected, destination, select, onFailure, origin }:
     const ordered = [...points].sort((a, b) => Number(b.id === selected) - Number(a.id === selected));
     for (const point of ordered) {
       const active = point.id === selected || point.id === destination;
-      const size: [number, number] = [point.kind === "stock" ? 49 : 34, 34];
+      const size: [number, number] = [markerWidth(point), 34];
       const anchor = instance.project(point.point);
       let position = anchor;
       const overlaps = () => occupied.some(other =>
@@ -192,7 +193,7 @@ function AreaOverview({ points, selected, destination, select }: MapViewProps) {
     {from && to && <line x1={from[0]} y1={from[1]} x2={to[0]} y2={to[1]} stroke="#086c63" strokeWidth={3} strokeDasharray="4 6"/>}
     {[...visible].sort((a, b) => Number(a.id === selected) - Number(b.id === selected)).map(point => {
       const [x, y] = project(point.point);
-      const size = point.kind === "stock" ? 46 : 34;
+      const size = markerWidth(point);
       const active = point.id === selected || point.id === destination;
       return <foreignObject key={point.id} x={x - size / 2} y={y - 17} width={size} height={34}>
         <button className={`marker ${point.kind}${active ? " chosen" : ""}`} aria-label={point.name}
@@ -201,7 +202,8 @@ function AreaOverview({ points, selected, destination, select }: MapViewProps) {
     })}
     {visible.filter(point => point.kind === "stock").map(point => {
       const [x, y] = project(point.point);
-      return <text className="overviewLabel" key={point.id} textAnchor="middle" x={x} y={y + 34}>{point.area}</text>;
+      const name = point.area.replace(/ \d+(?:st|nd|rd|th) Block$/i, "");
+      return <text className="overviewLabel" key={point.id} textAnchor="middle" x={Math.max(55, Math.min(585, x))} y={y + 35}>{name}</text>;
     })}
   </svg>;
 }
